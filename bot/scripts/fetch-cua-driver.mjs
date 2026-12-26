@@ -53,6 +53,15 @@ async function download(asset) {
 }
 
 function extract(archive, into) {
+  // Git Bash can put GNU tar first on PATH. It treats the drive letter in
+  // Windows paths as a remote host and cannot unpack the driver's ZIP.
+  if (process.platform === "win32" && process.env.SystemRoot) {
+    const bsdtar = path.join(process.env.SystemRoot, "System32", "tar.exe");
+    if (fs.existsSync(bsdtar)) {
+      execFileSync(bsdtar, ["-xf", archive, "-C", into], { stdio: "inherit", windowsHide: true });
+      return;
+    }
+  }
   if (archive.endsWith(".zip")) {
     try {
       execFileSync("unzip", ["-q", "-o", archive, "-d", into], { stdio: "inherit" });
