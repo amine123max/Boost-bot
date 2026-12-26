@@ -59,13 +59,18 @@ export const serviceClient = {
     codexHome?: string | null;
     etag?: string | null;
     fetchedAt?: string;
+    automatic?: boolean;
   }) =>
-    invoke<unknown>("service_sync_codex_models_cache", {
+    invoke<
+      | { synced: false }
+      | { synced: true; modelsCount: number; cachePath: string; configPath: string }
+    >("service_sync_codex_models_cache", {
       userAgent: params.userAgent,
       models: params.models,
       codexHome: params.codexHome || null,
       etag: params.etag || null,
       fetchedAt: params.fetchedAt || new Date().toISOString(),
+      automatic: params.automatic ?? false,
     }),
   syncCodexProviderConfig: (params: {
     baseUrl: string;

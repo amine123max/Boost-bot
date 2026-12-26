@@ -1,4 +1,5 @@
-use boost_core::rpc::types::{ModelInfo, ModelsResponse};
+use boost_core::rpc::types::{ModelInfo, ModelTruncationPolicy, ModelsResponse};
+use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 const MODEL_CACHE_SCOPE_DEFAULT: &str = "default";
 
@@ -20,7 +21,30 @@ struct ApiModelInfo<'a> {
     description: Option<&'a str>,
 }
 
-fn serialize_models_response_body(models: &ModelsResponse) -> String {
+// Codex deserializes the entire array as ModelInfo. A single sparse provider
+// entry can otherwise make every model disappear from the picker.
+fn complete_codex_model(model: &mut ModelInfo) {
+    model
+        .shell_type
+        .get_or_insert_with(|| "shell_command".into());
+    model.visibility.get_or_insert_with(|| "list".into());
+    model
+        .base_instructions
+        .get_or_insert_with(|| "Help the user with their coding tasks.".into());
+    model.support_verbosity.get_or_insert(false);
+    model
+        .truncation_policy
+        .get_or_insert_with(|| ModelTruncationPolicy {
+            mode: "tokens".into(),
+            limit: 10000,
+            ..Default::default()
+        });
+}
+
+fn serialize_models_response(mut models: ModelsResponse) -> String {
+    for model in &mut models.models {
+        complete_codex_model(model);
+    }
     let data = models
         .models
         .iter()
@@ -42,35 +66,22 @@ fn serialize_models_response_body(models: &ModelsResponse) -> String {
     .unwrap_or_else(|_| "{\"object\":\"list\",\"data\":[],\"models\":[]}".to_string())
 }
 
-fn serialize_models_response(models: &ModelsResponse) -> String {
-    serialize_models_response_body(models)
-}
-
 fn filter_models_for_key(
     storage: &boost_core::storage::Storage,
     key_id: &str,
     mut models: ModelsResponse,
     aggregate_slugs: Option<&HashSet<String>>,
-) -> Result<(ModelsResponse, bool), String> {
+) -> Result<ModelsResponse, String> {
     if let Some(slugs) = aggregate_slugs {
         models.models.retain(|model| slugs.contains(&model.slug));
-        // A catalog-wide ETag does not describe this source-specific view.
-        models.extra.remove("etag");
     }
-    let Some(allowed_slugs) = crate::allowed_model_slugs_for_api_key(storage, key_id)? else {
-        return Ok((models, true));
-    };
-    Ok((
-        ModelsResponse {
-            models: models
-                .models
-                .into_iter()
-                .filter(|model| allowed_slugs.contains(model.slug.as_str()))
-                .collect(),
-            extra: models.extra,
-        },
-        false,
-    ))
+    if let Some(allowed) = crate::allowed_model_slugs_for_api_key(storage, key_id)? {
+        models
+            .models
+            .retain(|model| allowed.contains(model.slug.as_str()));
+    }
+    models.extra.remove("etag");
+    Ok(models)
 }
 
 fn aggregate_model_slugs_for_key(
@@ -113,13 +124,11 @@ fn aggregate_model_slugs_for_key(
     Ok(Some(slugs))
 }
 
-fn models_etag_header(models: &ModelsResponse) -> Result<Option<tiny_http::Header>, String> {
-    let Some(etag) = models.extra.get("etag").and_then(serde_json::Value::as_str) else {
-        return Ok(None);
-    };
-    let header = tiny_http::Header::from_bytes(b"etag".as_slice(), etag.as_bytes())
-        .map_err(|_| "build etag header failed".to_string())?;
-    Ok(Some(header))
+fn models_etag_header(body: &str) -> Result<tiny_http::Header, String> {
+    // Local edits and per-key filters change the view independently of the upstream ETag.
+    let etag = format!("\"{:x}\"", Sha256::digest(body.as_bytes()));
+    tiny_http::Header::from_bytes(b"etag".as_slice(), etag.as_bytes())
+        .map_err(|_| "build etag header failed".to_string())
 }
 
 /// 函数 `read_cached_models_response`
@@ -234,14 +243,9 @@ pub(super) fn maybe_respond_local_models(
         }
     };
 
-    let (output_models, include_implicit_models) =
-        filter_models_for_key(storage, key_id, models, aggregate_scope.as_ref())?;
-    let output = if include_implicit_models {
-        serialize_models_response(&output_models)
-    } else {
-        serialize_models_response_body(&output_models)
-    };
-    let extra_headers = models_etag_header(&output_models)?.into_iter().collect();
+    let output_models = filter_models_for_key(storage, key_id, models, aggregate_scope.as_ref())?;
+    let output = serialize_models_response(output_models);
+    let extra_headers = vec![models_etag_header(&output)?];
     super::local_response::respond_local_json_with_headers(
         request,
         &context,
@@ -349,14 +353,36 @@ mod tests {
                 .collect(),
             extra: [("etag".into(), serde_json::json!("global-catalog"))].into(),
         };
-        let (filtered, _) =
+        let filtered =
             filter_models_for_key(&storage, "directory-key", models, Some(&slugs)).unwrap();
         assert_eq!(filtered.models.len(), 3);
         assert!(!filtered.extra.contains_key("etag"));
         let serialized: serde_json::Value =
-            serde_json::from_str(&serialize_models_response(&filtered)).unwrap();
+            serde_json::from_str(&serialize_models_response(filtered)).unwrap();
         assert_eq!(serialized["data"].as_array().unwrap().len(), 3);
         assert_eq!(serialized["models"].as_array().unwrap().len(), 3);
+        let sparse = &serialized["models"][0];
+        assert_eq!(sparse["visibility"], "list");
+        assert_eq!(sparse["shell_type"], "shell_command");
+        assert!(sparse["base_instructions"].is_string());
+        assert_eq!(sparse["support_verbosity"], false);
+        assert_eq!(sparse["truncation_policy"]["limit"], 10000);
+    }
+
+    #[test]
+    fn complete_codex_model_preserves_visibility_and_model_capabilities() {
+        let mut model: ModelInfo = serde_json::from_value(serde_json::json!({
+            "slug":"custom", "display_name":"Custom", "visibility":"hide",
+            "shell_type":"disabled", "base_instructions":"custom prompt",
+            "supported_in_api":false, "support_verbosity":true,
+            "truncation_policy":{"mode":"bytes","limit":5000},
+            "supported_reasoning_levels":[{"effort":"ultra","description":"Ultra"}],
+            "multi_agent_reasoning_effort":"xhigh"
+        }))
+        .unwrap();
+        let before = serde_json::to_value(&model).unwrap();
+        complete_codex_model(&mut model);
+        assert_eq!(serde_json::to_value(&model).unwrap(), before);
     }
 
     #[test]

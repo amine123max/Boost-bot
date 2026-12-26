@@ -4,6 +4,10 @@
 
 Published versions and downloadable assets are maintained in [GitHub Releases](https://github.com/amine123max/Boost-bot/releases). The README Release badge reads that published source automatically.
 
+## 0.5.3 Codex model selection
+
+Boost Desktop updates Codex's `models_cache.json` after remote imports. The key editor follows the selected model's reasoning options, including `max` and `ultra`. [Release notes](docs/releases/v0.5.3.md)
+
 ## 0.5.2 conversation and refresh reliability
 
 Bot web chat recovers interrupted replies, scopes queued messages and task updates to their conversation, and keeps channel accounts with their bound Bot. Boost retains usage data while the local service is busy. See the [release notes](docs/releases/v0.5.2.md).

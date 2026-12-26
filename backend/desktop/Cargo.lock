@@ -4,7 +4,7 @@ version = 3
 
 [[package]]
 name = "Boost"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "base64 0.22.1",
  "boost-core",
@@ -28,6 +28,8 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-log",
  "tauri-plugin-single-instance",
+ "tempfile",
+ "toml_edit 0.25.8+spec-1.1.0",
  "webbrowser",
  "windows-sys 0.61.2",
  "zip",
@@ -611,7 +613,7 @@ dependencies = [
 
 [[package]]
 name = "boost-core"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "base64 0.22.1",
  "fs2",
@@ -628,7 +630,7 @@ dependencies = [
 
 [[package]]
 name = "boost-service"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "axum",
  "base64 0.22.1",

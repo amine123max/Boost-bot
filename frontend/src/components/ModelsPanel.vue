@@ -11,14 +11,19 @@ import PanelCard from "./PanelCard.vue";
 import EmptyState from "./EmptyState.vue";
 import ModelSourceImport from "./ModelSourceImport.vue";
 import ModelBindingsDialog from "./ModelBindingsDialog.vue";
-import { buildCodexModelsCachePayload } from "@/lib/api/model-catalog";
+import {
+  buildCodexModelsCachePayload,
+  serializeManagedModelForRpc,
+} from "@/lib/api/model-catalog";
 import { serviceClient } from "@/lib/api/service-client";
 import { getAppErrorMessage } from "@/lib/api/transport";
 import { accountClient } from "@/lib/api/account-client";
 import { normalizeManagedModelInfo } from "@/lib/api/normalize";
 import { formatNumber, isAdmin, notify, perform } from "@/composables/useBoost";
 import { usePendingActions } from "@/composables/usePendingActions";
+import { useCodexModels } from "@/composables/useCodexModels";
 const { run, isPending } = usePendingActions();
+const { desktop, syncing, syncCodexModels } = useCodexModels();
 const props = defineProps<{ readOnly?: boolean }>();
 const route = useRoute();
 const filter = ref("all"),
@@ -62,12 +67,12 @@ const visible = computed(() =>
           m.sourceKind !== "custom")),
   ),
 );
-async function load(refresh = false) {
+async function load(afterChange = false) {
   const version = ++loadVersion;
   loading.value = true;
   await perform(async () => {
     const [catalog, routes] = await Promise.all([
-      accountClient.listManagedModels(refresh),
+      accountClient.listManagedModels(false),
       accountClient.listManagedModelRouting(),
     ]);
     if (version < appliedLoad) return;
@@ -79,6 +84,7 @@ async function load(refresh = false) {
     );
   });
   if (version === loadVersion) loading.value = false;
+  if (afterChange && writable.value) await syncCodexModels(true);
 }
 function open(m?: ManagedModelInfo) {
   editing.value = m || null;
@@ -90,19 +96,17 @@ function open(m?: ManagedModelInfo) {
   supported.value = m?.supportedInApi ?? true;
   const basic = new Set([
     "slug",
-    "displayName",
+    "display_name",
     "description",
-    "contextWindow",
+    "context_window",
     "visibility",
-    "supportedInApi",
-    "sourceKind",
-    "userEdited",
-    "sortIndex",
-    "updatedAt",
+    "supported_in_api",
   ]);
   advancedModel.value = JSON.stringify(
     Object.fromEntries(
-      Object.entries(m || {}).filter(([key]) => !basic.has(key)),
+      Object.entries(m ? serializeManagedModelForRpc(m) : {}).filter(
+        ([key]) => !basic.has(key),
+      ),
     ),
     null,
     2,
@@ -122,7 +126,6 @@ async function save() {
       throw new Error("高级模型参数必须为有效 JSON 对象");
     }
     const model = normalizeManagedModelInfo({
-      ...editing.value,
       ...extra,
       slug: slug.value.trim(),
       displayName: name.value.trim() || slug.value.trim(),
@@ -138,7 +141,7 @@ async function save() {
       userEdited: true,
       sourceKind: editing.value?.sourceKind || "custom",
     });
-    await load();
+    await load(true);
     dialog.value = false;
     notify("模型已保存");
   });
@@ -151,7 +154,7 @@ async function remove() {
   await run(`delete:${model.slug}`, async () => {
     await perform(async () => {
       await accountClient.deleteManagedModel(model.slug);
-      await load();
+      await load(true);
       notify("模型已删除");
     });
   });
@@ -180,7 +183,7 @@ async function deleteSelected() {
         }
       }),
     );
-    await load();
+    await load(count > 0);
     if (count) notify(`已删除 ${count} 个模型`);
     if (failed.length) notify(failed.join("；"), true);
   });
@@ -258,6 +261,16 @@ function reasoning(model: ManagedModelInfo) {
       <div class="toolbar-group catalog-actions">
         <button v-if="writable" class="secondary" @click="remoteImport = true">
           <BoostIcon name="download" :size="16" />并入远端模型
+        </button>
+        <button
+          v-if="desktop"
+          class="secondary"
+          :disabled="syncing || loading || !models.length"
+          title="更新 models_cache.json 并在 config.toml 中设置 model_catalog_json"
+          @click="syncCodexModels()"
+        >
+          <BoostIcon name="monitor" :size="16" />
+          {{ syncing ? "同步中…" : "同步到 Codex" }}
         </button>
         <button
           class="secondary"
@@ -513,7 +526,7 @@ function reasoning(model: ManagedModelInfo) {
       :routing="routing"
       :read-only="!writable"
       @close="binding = null"
-      @changed="load(false)"
+      @changed="load(true)"
     />
     <BoostDialog
       v-if="batchDelete"
@@ -533,7 +546,7 @@ function reasoning(model: ManagedModelInfo) {
     <ModelSourceImport
       v-if="remoteImport"
       @close="remoteImport = false"
-      @imported="load(false)"
+      @imported="load(true)"
     />
     <BoostDialog
       v-if="dialog"

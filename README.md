@@ -46,6 +46,7 @@ Thanks to Linux DO for providing a place for technical discussion and open-sourc
 | --- | --- |
 | Account management | Authorization, import, availability checks and usage windows |
 | Model gateway | Responses / Chat Completions, JSON / SSE, tools, source mapping and failover |
+| Codex | [Sync the model picker](docs/en/report/boost-client-configuration.md) with Boost and select supported reasoning levels per model |
 | Access and accounting | Key ownership, model access, token budgets, rate/concurrency admission and idempotent settlement |
 | Agent workspace | Resumable SSE chat, durable message queues, conversation tasks, approvals and bound messaging channels |
 | Operations | Source circuits, request diagnostics, bounded queues, upstream proxies, managed sing-box and native monitoring |

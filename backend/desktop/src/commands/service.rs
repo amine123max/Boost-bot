@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
 
+mod codex_models;
+
 const SERVICE_READY_RETRIES: usize = 40;
 static SERVICE_START_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -215,8 +217,7 @@ fn write_models_cache_file(
     });
     let bytes = serde_json::to_vec_pretty(&payload)
         .map_err(|err| format!("序列化 Codex 模型缓存失败: {err}"))?;
-    fs::write(cache_path, bytes)
-        .map_err(|err| format!("写入 Codex 模型缓存失败 ({}): {err}", cache_path.display()))
+    codex_models::replace_file(cache_path, &bytes)
 }
 
 fn normalize_required_config_text(field: &str, value: &str) -> Result<String, String> {
@@ -407,12 +408,7 @@ fn write_codex_provider_config_file(
     };
     let next =
         build_codex_provider_config(&existing, provider_id, provider_name, base_url, env_key);
-    fs::write(config_path, next).map_err(|err| {
-        format!(
-            "写入 Codex provider 配置失败 ({}): {err}",
-            config_path.display()
-        )
-    })
+    codex_models::replace_file(config_path, next.as_bytes())
 }
 
 /// 函数 `service_initialize`
@@ -527,20 +523,6 @@ pub async fn service_rpc_token() -> Result<String, String> {
     Ok(boost_service::rpc_auth_token().to_string())
 }
 
-/// 函数 `service_sync_codex_models_cache`
-///
-///
-/// 时间: 2026-04-12
-///
-/// # 参数
-/// - user_agent: 参数 user_agent
-/// - models: 参数 models
-/// - codex_home: 参数 codex_home
-/// - etag: 参数 etag
-/// - fetched_at: 参数 fetched_at
-///
-/// # 返回
-/// 返回函数执行结果
 #[tauri::command]
 pub async fn service_sync_codex_models_cache(
     user_agent: String,
@@ -548,19 +530,20 @@ pub async fn service_sync_codex_models_cache(
     codex_home: Option<String>,
     etag: Option<String>,
     fetched_at: String,
+    automatic: Option<bool>,
 ) -> Result<serde_json::Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        ensure_models_cache_models(&models)?;
         let client_version = parse_codex_cli_version(&user_agent)
-            .ok_or_else(|| format!("无法从 userAgent 解析 Codex CLI 版本: {user_agent}"))?;
+            .ok_or_else(|| "无法从 userAgent 解析 Codex CLI 版本".to_string())?;
         let codex_home_dir = resolve_codex_home_dir(codex_home.as_deref())?;
-        let cache_path = codex_home_dir.join(MODEL_CACHE_FILE);
-        write_models_cache_file(&cache_path, &fetched_at, &client_version, &models, etag)?;
-        Ok(serde_json::json!({
-            "cachePath": cache_path.to_string_lossy().to_string(),
-            "clientVersion": client_version,
-            "modelsCount": models.len(),
-        }))
+        codex_models::sync(
+            &codex_home_dir,
+            &models,
+            &fetched_at,
+            &client_version,
+            etag,
+            automatic.unwrap_or(false),
+        )
     })
     .await
     .map_err(|err| format!("service_sync_codex_models_cache task failed: {err}"))?
@@ -587,6 +570,7 @@ pub async fn service_sync_codex_provider_config(
         let codex_home_dir = resolve_codex_home_dir(codex_home.as_deref())?;
         let config_path = codex_home_dir.join(CODEX_CONFIG_FILE);
 
+        let _guard = codex_models::lock_config()?;
         write_codex_provider_config_file(
             &config_path,
             provider_id.as_str(),

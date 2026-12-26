@@ -3,7 +3,7 @@ use crate::apikey_profile::{
     normalize_protocol_type, normalize_rotation_strategy, normalize_static_headers_json,
     normalize_upstream_base_url, profile_from_protocol, ROTATION_AGGREGATE_API,
 };
-use crate::reasoning_effort::normalize_reasoning_effort;
+use crate::reasoning_effort::key_reasoning_effort;
 use crate::storage_helpers::open_storage;
 
 /// 函数 `update_api_key_model`
@@ -36,6 +36,8 @@ pub(crate) fn update_api_key_model(
         return Err("key id required".to_string());
     }
     let storage = open_storage().ok_or_else(|| "storage unavailable".to_string())?;
+    let normalized_reasoning =
+        key_reasoning_effort(&storage, model_slug.as_deref(), reasoning_effort.as_deref())?;
     if has_name {
         let normalized_name = name
             .as_deref()
@@ -49,9 +51,6 @@ pub(crate) fn update_api_key_model(
         .as_deref()
         .map(str::trim)
         .filter(|v| !v.is_empty());
-    let normalized_reasoning = reasoning_effort
-        .as_deref()
-        .and_then(normalize_reasoning_effort);
     let normalized_service_tier = normalize_service_tier_owned(service_tier)?;
     let normalized_rotation_strategy = normalize_rotation_strategy(rotation_strategy)?;
     let normalized_aggregate_api_id = if normalized_rotation_strategy == ROTATION_AGGREGATE_API {

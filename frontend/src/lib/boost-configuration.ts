@@ -2,6 +2,7 @@ export function boostConfigToml(endpoint: string, model: string) {
   return [
     `model_provider = "Boost"`,
     `model = ${JSON.stringify(model || "填入模型 ID")}`,
+    'model_catalog_json = "./models_cache.json"',
     "",
     "[model_providers.Boost]",
     'name = "Boost"',

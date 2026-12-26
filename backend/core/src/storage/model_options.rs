@@ -303,6 +303,31 @@ impl Storage {
         Ok(())
     }
 
+    /// Read only one model's efforts without loading instructions for the entire catalog.
+    pub fn model_reasoning_options(
+        &self,
+        scope: &str,
+        slug: &str,
+    ) -> rusqlite::Result<(Vec<String>, Option<String>)> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT r.effort, json_extract(m.extra_json, '$.multi_agent_reasoning_effort')
+             FROM model_catalog_reasoning_levels r
+             JOIN model_catalog_models m ON m.scope = r.scope AND m.slug = r.slug
+             WHERE r.scope = ?1 AND r.slug = ?2
+             ORDER BY r.sort_index, r.effort",
+        )?;
+        let mut rows = stmt.query(params![scope, slug])?;
+        let mut levels = Vec::new();
+        let mut multi_agent_effort = None;
+        while let Some(row) = rows.next()? {
+            if levels.is_empty() {
+                multi_agent_effort = row.get(1)?;
+            }
+            levels.push(row.get(0)?);
+        }
+        Ok((levels, multi_agent_effort))
+    }
+
     pub fn list_model_catalog_reasoning_levels(
         &self,
         scope: &str,

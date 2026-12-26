@@ -6,7 +6,7 @@ use crate::apikey_profile::{
     normalize_protocol_type, normalize_rotation_strategy, normalize_static_headers_json,
     normalize_upstream_base_url, profile_from_protocol,
 };
-use crate::reasoning_effort::normalize_reasoning_effort_owned;
+use crate::reasoning_effort::key_reasoning_effort;
 use crate::storage_helpers::{
     generate_key_id, generate_platform_key, hash_platform_key, open_storage,
 };
@@ -115,11 +115,13 @@ pub(crate) fn create_api_key(
     } else {
         None
     };
+    let reasoning_effort =
+        key_reasoning_effort(&storage, model_slug.as_deref(), reasoning_effort.as_deref())?;
     let record = ApiKey {
         id: key_id.clone(),
         name,
         model_slug,
-        reasoning_effort: normalize_reasoning_effort_owned(reasoning_effort),
+        reasoning_effort: reasoning_effort.map(str::to_owned),
         service_tier: normalize_service_tier_owned(service_tier)?,
         rotation_strategy,
         aggregate_api_id,

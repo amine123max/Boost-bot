@@ -13,6 +13,8 @@ import BoostIcon from "./BoostIcon.vue";
 import ModelLabel from "./ModelLabel.vue";
 import ModelSelect from "./ModelSelect.vue";
 import { usePendingActions } from "@/composables/usePendingActions";
+import { useCodexModels } from "@/composables/useCodexModels";
+const { syncCodexModels } = useCodexModels();
 const actions = usePendingActions();
 const { isPending } = actions;
 const props = defineProps<{ api: AggregateApi }>();
@@ -79,6 +81,7 @@ async function sync() {
       sourceKind: "aggregate_api",
       sourceId: props.api.id,
     });
+    await syncCodexModels(true);
     return "远端模型已并入";
   });
 }
@@ -89,6 +92,7 @@ async function importTemplates() {
       supplierKey: supplierKey.value,
       providerType: props.api.providerType,
     });
+    if (result.imported) await syncCodexModels(true);
     return `已导入 ${result.imported} 个供应商模型`;
   });
 }
@@ -104,6 +108,7 @@ async function add() {
         upstreamModel: id,
         displayName: label || null,
       });
+      await syncCodexModels(true);
     } else {
       await accountClient.saveAggregateApiSupplierModel({
         supplierKey: supplierKey.value,
@@ -144,6 +149,7 @@ async function importOne(row: AggregateApiSupplierModel) {
       upstreamModel: row.upstreamModel,
       displayName: row.displayName,
     });
+    await syncCodexModels(true);
     return "供应商模型已导入";
   });
 }

@@ -77,7 +77,7 @@ where
             storage,
             ROUTING_SOURCE_KIND_OPENAI_ACCOUNT,
             &account.id,
-            true,
+            None,
             true,
         )?;
         let current = slugs.into_iter().collect::<HashSet<_>>();

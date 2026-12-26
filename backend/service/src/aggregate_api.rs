@@ -18,7 +18,9 @@ use crate::apikey_profile::normalize_upstream_base_url;
 use crate::gateway;
 use crate::storage_helpers::{generate_aggregate_api_id, open_storage};
 
+mod model_efforts;
 mod remote_models;
+pub(crate) use model_efforts::DiscoveredModels;
 
 pub(crate) const AGGREGATE_API_PROVIDER_CODEX: &str = "codex";
 pub(crate) const AGGREGATE_API_PROVIDER_CLAUDE: &str = "claude";
@@ -2242,6 +2244,10 @@ fn extract_model_ids_from_models_response(body: &str) -> Vec<String> {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(body) else {
         return Vec::new();
     };
+    extract_model_ids(&value)
+}
+
+fn extract_model_ids(value: &serde_json::Value) -> Vec<String> {
     let items = value
         .get("data")
         .and_then(serde_json::Value::as_array)
@@ -2381,7 +2387,7 @@ fn discover_codex_models_endpoint(
     client: &reqwest::blocking::Client,
     api: &AggregateApi,
     secret: &str,
-) -> Result<Vec<String>, String> {
+) -> Result<DiscoveredModels, String> {
     let url = build_codex_models_probe_url(api);
     let builder = client.get(url.as_str());
     let (builder, updated_url) = apply_probe_auth(builder, url.clone(), api, secret)?;
@@ -2400,8 +2406,8 @@ fn discover_codex_models_endpoint(
         return Err(format!("codex models discovery http_status={status_code}"));
     }
     let body = response.text().map_err(|err| err.to_string())?;
-    let models = extract_model_ids_from_models_response(body.as_str());
-    if models.is_empty() {
+    let models = DiscoveredModels::parse(&body);
+    if models.ids.is_empty() {
         return Err("codex models discovery returned empty model list".to_string());
     }
     Ok(models)
@@ -2460,7 +2466,7 @@ fn codex_probe_models_for_api(
 
     let discovery_error = match discover_codex_models_endpoint(client, api, secret) {
         Ok(discovered) => {
-            for model in discovered {
+            for model in discovered.ids {
                 if models.len() >= MAX_CODEX_PROBE_MODELS {
                     break;
                 }
@@ -3421,7 +3427,7 @@ pub(crate) fn test_aggregate_api_connection(
     })
 }
 
-pub(crate) fn discover_aggregate_api_models(api_id: &str) -> Result<Vec<String>, String> {
+pub(crate) fn discover_aggregate_api_models(api_id: &str) -> Result<DiscoveredModels, String> {
     if api_id.trim().is_empty() {
         return Err("aggregate api id required".to_string());
     }
@@ -3439,6 +3445,7 @@ pub(crate) fn discover_aggregate_api_models(api_id: &str) -> Result<Vec<String>,
     match provider_type.as_str() {
         AGGREGATE_API_PROVIDER_CLAUDE | AGGREGATE_API_PROVIDER_GEMINI => {
             remote_models::discover(&client, &api, &secret, &provider_type)
+                .map(DiscoveredModels::from)
         }
         _ => discover_codex_models_endpoint(&client, &api, &secret),
     }

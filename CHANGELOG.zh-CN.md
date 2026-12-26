@@ -2,6 +2,10 @@
 
 [English](CHANGELOG.md)
 
+## 0.5.3 Codex 模型选择
+
+Boost 桌面版并入远端模型后会同步 Codex 的 `models_cache.json`。密钥编辑器按模型显示推理等级，支持 `max` 和 `ultra`。[发行说明](docs/releases/v0.5.3.zh-CN.md)
+
 ## 0.5.2 对话与刷新可靠性
 
 Bot 网页自动恢复中断的回复，消息队列和任务更新按会话隔离，渠道账号按 Bot 绑定。Boost 在本机服务繁忙时保留用量数据并自动重试。详见[发行说明](docs/releases/v0.5.2.zh-CN.md)。

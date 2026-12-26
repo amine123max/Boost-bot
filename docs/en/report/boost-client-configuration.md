@@ -15,13 +15,14 @@ Create a platform key in Boost. Clients use this key, not an upstream provider s
 
 Use the runtime address and available model shown by Boost when ports or remote deployment differ. Verify one authorized request and inspect its model, source and status in request logs.
 
-## Codex CLI
+## Codex desktop and CLI
 
-Set `BOOST_API_KEY` in the terminal that launches Codex. Merge the following structure into the existing user configuration and replace the model with an available ID:
+Make `BOOST_API_KEY` available to the process that launches Codex. Merge the example into `~/.codex/config.toml` or the file under `CODEX_HOME`. Use the exact model ID and put the first three settings before any table header.
 
 ```toml
 model_provider = "Boost"
 model = "YOUR_AVAILABLE_MODEL"
+model_catalog_json = "./models_cache.json"
 
 [model_providers.Boost]
 name = "Boost"
@@ -31,7 +32,13 @@ env_key = "BOOST_API_KEY"
 requires_openai_auth = false
 ```
 
-The provider identifier is case-sensitive. The normal file is `~/.codex/config.toml`, or the configured Codex home. The in-app configuration guide can copy examples using the active address. These placeholders describe user configuration; they are not a runnable model fixture or a distributed secret.
+The provider identifier is case-sensitive. Keep its spelling consistent in both places. For model switching, leave the model binding empty on the Boost key and set reasoning to follow the request.
+
+1. In Boost Desktop, import remote models under **Models**. With the Boost provider selected, importing or editing models updates `models_cache.json` next to `config.toml` and sets the top-level `model_catalog_json`. If the setting already points to a different file, use **Sync to Codex** to switch it explicitly.
+2. With Boost Web, export the model cache and save it as `models_cache.json` beside the client's `config.toml`. Export again after model changes.
+3. Restart Codex. Choose the model in the lower-right picker or run `/model` in the CLI. The picker shows visible models. A working request also requires an enabled source and permission to use the model. Check the model ID and status in Boost's request log.
+
+The key editor uses each bound model's declared reasoning levels, including `max` and `ultra` where available. For the Codex backend, Ultra uses the model's `multi_agent_reasoning_effort` when supported, then `max` or the last available ordinary level. Compatible upstreams can accept `ultra` directly. [Codex configuration](https://developers.openai.com/codex/config-reference/) · [Codex effort resolution](https://github.com/openai/codex/blob/rust-v0.177.1/codex-rs/protocol/src/openai_models/reasoning_effort.rs)
 
 ## Model sources and prices
 

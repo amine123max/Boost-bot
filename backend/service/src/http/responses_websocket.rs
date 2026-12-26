@@ -690,6 +690,23 @@ fn rewrite_client_frame(
             "rewritten websocket payload must be a JSON object",
         ));
     };
+    if rewritten_object
+        .get("reasoning")
+        .and_then(|v| v.get("effort"))
+        .and_then(Value::as_str)
+        == Some("ultra")
+    {
+        let storage = open_storage().ok_or_else(|| {
+            WsSessionError::bad_gateway_bilingual("模型目录不可用", "model catalog unavailable")
+        })?;
+        let slug = rewritten_object
+            .get("model")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let effort = crate::reasoning_effort::codex_ultra_effort(&storage, slug)
+            .map_err(|err| WsSessionError::bad_gateway_bilingual("读取模型目录失败", err))?;
+        rewritten_object["reasoning"]["effort"] = Value::String(effort.to_owned());
+    }
     if let Some(previous_response_id) = previous_response_id {
         rewritten_object.insert("previous_response_id".to_string(), previous_response_id);
     }

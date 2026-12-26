@@ -14,6 +14,7 @@ use boost_core::storage::{
 use rand::RngCore;
 use serde_json::Value;
 
+use crate::aggregate_api::DiscoveredModels;
 use crate::gateway;
 use crate::storage_helpers;
 
@@ -357,7 +358,7 @@ pub(crate) fn upsert_managed_model_source_model(
             &storage,
             record.source_kind.as_str(),
             record.source_id.as_str(),
-            true,
+            None,
             create_source_mappings,
         )?;
     }
@@ -465,7 +466,7 @@ pub(crate) fn bootstrap_aggregate_api_model_routes(storage: &Storage) -> Result<
             storage,
             ROUTING_SOURCE_KIND_AGGREGATE_API,
             source_id.as_str(),
-            true,
+            None,
             false,
         )?;
     }
@@ -480,7 +481,7 @@ pub(crate) fn auto_associate_aggregate_api_source_models(
         storage,
         ROUTING_SOURCE_KIND_AGGREGATE_API,
         source_id,
-        true,
+        None,
         false,
     )
 }
@@ -572,7 +573,7 @@ fn sync_openai_account_source_models_with_options(
                 storage,
                 ROUTING_SOURCE_KIND_OPENAI_ACCOUNT,
                 &account.id,
-                true,
+                None,
                 true,
             )?;
             continue;
@@ -589,7 +590,7 @@ fn sync_openai_account_source_models_with_options(
             storage,
             ROUTING_SOURCE_KIND_OPENAI_ACCOUNT,
             account.id.as_str(),
-            true,
+            None,
             true,
         )?;
     }
@@ -643,7 +644,7 @@ fn sync_aggregate_api_source_models_with_discovery<F>(
     mut discover_models: F,
 ) -> Result<(), String>
 where
-    F: FnMut(&str) -> Result<Vec<String>, String>,
+    F: FnMut(&str) -> Result<DiscoveredModels, String>,
 {
     let requested_source_id = source_id.and_then(normalize_optional);
     let apis = storage
@@ -694,7 +695,7 @@ where
                     .upsert_discovered_model_source_models(
                         ROUTING_SOURCE_KIND_AGGREGATE_API,
                         api.id.as_str(),
-                        models.as_slice(),
+                        models.ids.as_slice(),
                         "synced",
                     )
                     .map_err(|err| format!("sync aggregate api source models failed: {err}"))?;
@@ -711,7 +712,7 @@ where
                     storage,
                     ROUTING_SOURCE_KIND_AGGREGATE_API,
                     api.id.as_str(),
-                    true,
+                    Some(&models),
                     false,
                 )?;
                 synced_any = true;
@@ -876,7 +877,7 @@ fn auto_associate_source_models(
     storage: &Storage,
     source_kind: &str,
     source_id: &str,
-    auto_create_platform_models: bool,
+    discovered: Option<&DiscoveredModels>,
     create_source_mappings: bool,
 ) -> Result<(), String> {
     let source_models = storage
@@ -891,7 +892,7 @@ fn auto_associate_source_models(
     }
 
     let mut catalog = read_managed_model_catalog_from_storage(storage)?;
-    if auto_create_platform_models {
+    {
         let mut known_slugs = catalog
             .items
             .iter()
@@ -924,6 +925,26 @@ fn auto_associate_source_models(
             });
             next_sort_index += 1;
             changed = true;
+        }
+        if let Some(discovered) = discovered {
+            // A shared slug may already have a native Codex definition or a manual override.
+            // Only enrich the sparse entries created for aggregate sources.
+            for item in &mut catalog.items {
+                if !item.user_edited
+                    && item.source_kind == MODEL_SOURCE_KIND_REMOTE
+                    && item
+                        .model
+                        .extra
+                        .get("boost_source_kind")
+                        .and_then(Value::as_str)
+                        == Some(ROUTING_SOURCE_KIND_AGGREGATE_API)
+                    && item.model.shell_type.is_none()
+                    && discovered.apply_efforts(&mut item.model)
+                {
+                    item.updated_at = now;
+                    changed = true;
+                }
+            }
         }
         if changed {
             save_managed_model_catalog_with_storage(storage, &catalog)?;
@@ -2692,7 +2713,7 @@ mod tests {
             &storage,
             ROUTING_SOURCE_KIND_OPENAI_ACCOUNT,
             "acc-source",
-            true,
+            None,
             true,
         )
         .expect("auto associate");
@@ -2730,7 +2751,7 @@ mod tests {
             &storage,
             ROUTING_SOURCE_KIND_AGGREGATE_API,
             "agg-1",
-            true,
+            None,
             false,
         )
         .expect("auto associate");
@@ -2817,7 +2838,9 @@ mod tests {
 
         sync_aggregate_api_source_models_with_discovery(&storage, Some("agg-sync"), |source_id| {
             assert_eq!(source_id, "agg-sync");
-            Ok(vec!["vendor-sync".to_string()])
+            Ok(crate::aggregate_api::DiscoveredModels::parse(
+                r#"{"data":[{"id":"vendor-sync","supported_reasoning_levels":["MAX","ultra"],"default_reasoning_level":"max"}]}"#,
+            ))
         })
         .expect("sync aggregate models");
 
@@ -2827,6 +2850,31 @@ mod tests {
             .items
             .iter()
             .any(|item| item.model.slug == "vendor-sync" && item.model.supported_in_api));
+        let (levels, _) = storage
+            .model_reasoning_options("default", "vendor-sync")
+            .unwrap();
+        assert_eq!(levels, ["max", "ultra"]);
+        let mut edited = catalog;
+        let entry = edited
+            .items
+            .iter_mut()
+            .find(|item| item.model.slug == "vendor-sync")
+            .unwrap();
+        entry.user_edited = true;
+        save_managed_model_catalog_with_storage(&storage, &edited).unwrap();
+        sync_aggregate_api_source_models_with_discovery(&storage, Some("agg-sync"), |_| {
+            Ok(crate::aggregate_api::DiscoveredModels::parse(
+                r#"{"data":[{"id":"vendor-sync","supported_reasoning_levels":["low"]}]}"#,
+            ))
+        })
+        .unwrap();
+        assert_eq!(
+            storage
+                .model_reasoning_options("default", "vendor-sync")
+                .unwrap()
+                .0,
+            levels
+        );
         let mappings = storage
             .list_enabled_model_source_mappings_for_platform("vendor-sync")
             .expect("list mappings");
@@ -3085,7 +3133,7 @@ mod tests {
             Some("agg-changing"),
             |source_id| {
                 assert_eq!(source_id, "agg-changing");
-                Ok(vec!["vendor-old".to_string()])
+                Ok(vec!["vendor-old".to_string()].into())
             },
         )
         .expect("sync initial aggregate models");
@@ -3106,7 +3154,7 @@ mod tests {
             Some("agg-changing"),
             |source_id| {
                 assert_eq!(source_id, "agg-changing");
-                Ok(vec!["vendor-new".to_string()])
+                Ok(vec!["vendor-new".to_string()].into())
             },
         )
         .expect("sync changed aggregate models");
@@ -3217,7 +3265,7 @@ mod tests {
             &storage,
             ROUTING_SOURCE_KIND_OPENAI_ACCOUNT,
             "acc-disabled",
-            true,
+            None,
             true,
         )
         .expect("auto associate");
@@ -3264,7 +3312,7 @@ mod tests {
             &storage,
             ROUTING_SOURCE_KIND_OPENAI_ACCOUNT,
             "acc-override",
-            true,
+            None,
             true,
         )
         .expect("auto associate");

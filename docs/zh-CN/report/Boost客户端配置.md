@@ -4,7 +4,7 @@
 
 在「密钥」创建平台密钥。上游提供商密钥只用于「聚合 API」连接，客户端填写 Boost 生成的平台密钥。新平台密钥为无前缀的 64 位随机十六进制字符串；已有密钥仍可使用。
 
-## Codex CLI
+## Codex 桌面版和 CLI
 
 在 PowerShell 中设置当前终端环境变量：
 
@@ -25,6 +25,7 @@ export BOOST_API_KEY='平台密钥'
 ```toml
 model_provider = "Boost"
 model = "填入模型 ID"
+model_catalog_json = "./models_cache.json"
 
 [model_providers.Boost]
 name = "Boost"
@@ -34,7 +35,13 @@ env_key = "BOOST_API_KEY"
 requires_openai_auth = false
 ```
 
-`model_provider` 与 `[model_providers.Boost]` 中的标识大小写须一致。修改过服务地址时同步修改 `base_url`。从已设置环境变量的终端运行 `codex`，发送一次请求，再在 Boost「日志」检查模型、来源与状态。
+`model_provider` 与 `[model_providers.Boost]` 中的标识大小写须一致。前三项放在第一个表头之前。修改过服务地址时同步修改 `base_url`。要在 Codex 中切换模型，建议将平台密钥的「绑定模型」留空，「推理等级」设为「跟随请求」。
+
+1. 在 Boost 桌面版打开「模型 → 并入远端模型」。Codex 当前使用 Boost 提供商时，并入、编辑或删除模型会更新 `config.toml` 旁的 `models_cache.json`，并设置顶层 `model_catalog_json`。已有配置指向其他文件时，点击「同步到 Codex」可切换到这份缓存。
+2. 使用 Boost Web 时，在「模型」点击「导出模型缓存」，将下载的 `models_cache.json` 保存到客户端 `config.toml` 旁。模型变更后重新导出。
+3. 完全退出并重启 Codex，在右下角的模型选择器或 CLI 的 `/model` 中切换模型。可见性为 `list` 的模型会出现在选择器中。实际调用还需启用来源并有模型权限，可在 Boost「日志」检查请求的模型、来源和状态。
+
+密钥编辑器依据绑定模型声明的推理等级显示 `max` 和 `ultra`。发往 Codex 官方后端的 Ultra 请求优先使用模型支持的 `multi_agent_reasoning_effort`，其次使用 `max` 或最后一个可用的普通等级。兼容上游可直接接收 `ultra`。[Codex 推理等级实现](https://github.com/openai/codex/blob/rust-v0.177.1/codex-rs/protocol/src/openai_models/reasoning_effort.rs)
 
 软件内「密钥 → 配置方法」及「设置 → 高级设置 → 配置方法」可复制当前地址和模型对应的示例；创建密钥后可直接打开含实际密钥的配置指引。
 

@@ -1928,7 +1928,7 @@ pub(super) fn build_local_validation_result(
     // 中文注释：下游调用方的 stream 语义必须来自原始客户端请求；
     // 否则协议适配（例如 Anthropic/Gemini 转 /responses 强制 stream=true）会污染响应模式判断。
     let client_request_meta = initial_request_meta.clone();
-    let (mut effective_model, effective_reasoning, effective_service_tier) =
+    let (mut effective_model, mut effective_reasoning, effective_service_tier) =
         resolve_effective_request_overrides(&api_key);
     effective_model = resolve_compact_model_override_for_request(
         normalized_path.as_str(),
@@ -1938,6 +1938,23 @@ pub(super) fn build_local_validation_result(
             .or(initial_request_meta.model.as_deref()),
     )
     .or(effective_model);
+    if effective_reasoning
+        .as_deref()
+        .or(initial_request_meta.reasoning_effort.as_deref())
+        == Some("ultra")
+        && path.starts_with("/v1/responses")
+        && super::super::upstream::config::is_chatgpt_backend_base(
+            &super::super::gateway_resolve_effective_upstream_base(&api_key),
+        )
+    {
+        let slug = effective_model
+            .as_deref()
+            .or(initial_request_meta.model.as_deref())
+            .unwrap_or_default();
+        let effort = crate::reasoning_effort::codex_ultra_effort(&storage, slug)
+            .map_err(|err| LocalValidationError::new(503, err))?;
+        effective_reasoning = Some(effort.to_string());
+    }
     let preferred_prompt_cache_key = resolve_preferred_client_prompt_cache_key(
         effective_protocol_type,
         &incoming_headers,

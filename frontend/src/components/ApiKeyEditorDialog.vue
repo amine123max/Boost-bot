@@ -2,7 +2,7 @@
 import HelpHint from "./HelpHint.vue";
 import ModelSelect from "./ModelSelect.vue";
 import { computed, ref, onMounted, watch } from "vue";
-import type { ApiKey, ApiKeyOwner, AppUser } from "@/types";
+import type { ApiKey, ApiKeyOwner, AppUser, ModelInfo } from "@/types";
 import { accountClient } from "@/lib/api/account-client";
 import { appClient } from "@/lib/api/app-client";
 import { getAppErrorMessage } from "@/lib/api/transport";
@@ -45,7 +45,28 @@ const quotaUnit = ref<QuotaLimitUnit>(
 const quotaValue = ref(
   formatQuotaLimitValue(props.apiKey?.quotaLimitTokens, quotaUnit.value),
 );
-const models = ref<string[]>([]);
+const models = ref<ModelInfo[]>([]);
+const efforts = [
+  "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra",
+];
+const reasoningOptions = computed(() => {
+  const bound = models.value.find((item) => item.slug === model.value.trim());
+  const levels = bound?.supportedReasoningLevels;
+  if (!levels?.length) return efforts;
+  const supported = new Set(
+    levels.map(({ effort }) => {
+      const value = effort.trim().toLowerCase();
+      return value === "extra_high" ? "xhigh" : value;
+    }),
+  );
+  return efforts.filter((effort) => supported.has(effort));
+});
+const unsupportedEffort = computed(() =>
+  !!reasoning.value && !reasoningOptions.value.includes(reasoning.value),
+);
+watch(model, () => {
+  if (unsupportedEffort.value) reasoning.value = "";
+});
 const ownerUserId = ref(
   props.owner?.ownerKind === "user" ? props.owner.ownerUserId || "" : "",
 );
@@ -63,9 +84,7 @@ function changeUnit(event: Event) {
 }
 onMounted(async () => {
   try {
-    models.value = (await accountClient.listModels(false)).models.map(
-      (m) => m.slug,
-    );
+    models.value = (await accountClient.listModels(false)).models;
   } catch {
     /* Manual model identifiers remain available if discovery is unavailable. */
   }
@@ -93,6 +112,8 @@ async function save() {
   busy.value = true;
   try {
     if (!name.value.trim()) throw new Error("请输入密钥名称");
+    if (unsupportedEffort.value)
+      throw new Error("请重新选择当前模型支持的推理等级");
     if (
       props.memberOwnershipEnabled &&
       props.distributionEnabled &&
@@ -263,7 +284,7 @@ async function save() {
         绑定模型
         <ModelSelect
           v-model="model"
-          :options="models"
+          :options="models.map((item) => item.slug)"
           label="绑定模型"
           placeholder="留空跟随请求"
         />
@@ -292,15 +313,11 @@ async function save() {
         <label class="form-field"
           >推理等级<select v-model="reasoning">
             <option value="">跟随请求</option>
+            <option v-if="unsupportedEffort" :value="reasoning" disabled>
+              {{ reasoning }}（当前模型不支持）
+            </option>
             <option
-              v-for="value in [
-                'none',
-                'minimal',
-                'low',
-                'medium',
-                'high',
-                'xhigh',
-              ]"
+              v-for="value in reasoningOptions"
               :key="value"
               :value="value"
             >

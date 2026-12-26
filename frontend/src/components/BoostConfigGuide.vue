@@ -7,6 +7,8 @@ import ModelSelect from "./ModelSelect.vue";
 import ConfigViewer from "./ConfigViewer.vue";
 import { boost, copyText, perform } from "@/composables/useBoost";
 import { accountClient } from "@/lib/api/account-client";
+import { isCodexTextModel } from "@/lib/api/model-catalog";
+import { isTauriRuntime } from "@/lib/api/transport";
 import { boostConfigToml, boostKeyCommand } from "@/lib/boost-configuration";
 const props = defineProps<{ apiKey?: string }>();
 const emit = defineEmits<{ close: [] }>();
@@ -30,11 +32,7 @@ onMounted(async () => {
   }
   await perform(async () => {
     models.value = (await accountClient.listManagedModels()).items.filter(
-      (m) =>
-        m.supportedInApi !== false &&
-        !/(?:^|[-_/])(?:images?|embeddings?|tts|whisper|transcribe|audio|realtime)(?:[-_/]|$)/i.test(
-          m.slug,
-        ),
+      (m) => isCodexTextModel(m) && (!m.visibility || m.visibility === "list"),
     );
     model.value = models.value[0]?.slug || "";
   });
@@ -58,7 +56,7 @@ const python = computed(
           :class="{ selected: client === 'codex' }"
           @click="client = 'codex'"
         >
-          Codex CLI</button
+          Codex 桌面版 / CLI</button
         ><button
           :class="{ selected: client === 'api' }"
           @click="client = 'api'"
@@ -127,8 +125,16 @@ const python = computed(
           </div>
           <ConfigViewer :content="configuration" />
           <p>
-            Windows 路径为 %USERPROFILE%\.codex\config.toml；设置了 CODEX_HOME
-            时以其为准。将示例合并到现有配置，provider 名称须保持一致。
+            将 model_catalog_json 放在 config.toml 的第一个表头之前。Windows 默认路径为
+            %USERPROFILE%\.codex\config.toml，设置了 CODEX_HOME 时以其为准。
+          </p>
+          <p v-if="isTauriRuntime()">
+            在「模型」点击「同步到 Codex」。使用 Boost 提供商时，并入远端模型会自动更新
+            models_cache.json。重启 Codex 后即可在右下角切换模型。
+          </p>
+          <p v-else>
+            在「模型」点击「导出模型缓存」，将 models_cache.json 放到 config.toml
+            旁边。更新文件后重启 Codex，即可在右下角切换模型。
           </p></template
         >
         <template v-else

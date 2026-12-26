@@ -137,7 +137,7 @@ export function serializeManagedModelForRpc(
     additional_speed_tiers: model.additionalSpeedTiers,
     availability_nux: model.availabilityNux,
     upgrade: model.upgrade,
-    base_instructions: normalizeNullableString(model.baseInstructions),
+    base_instructions: model.baseInstructions?.trim() ? model.baseInstructions : null,
     model_messages: model.modelMessages,
     supports_reasoning_summaries: model.supportsReasoningSummaries,
     default_reasoning_summary: normalizeNullableString(model.defaultReasoningSummary),
@@ -202,7 +202,9 @@ function serializeModelForCodexCache(
       ? serialized.additional_speed_tiers
       : [],
     base_instructions:
-      typeof serialized.base_instructions === "string" ? serialized.base_instructions : "",
+      typeof serialized.base_instructions === "string"
+        ? serialized.base_instructions
+        : "Help the user with their coding tasks.",
     supports_reasoning_summaries:
       typeof serialized.supports_reasoning_summaries === "boolean"
         ? serialized.supports_reasoning_summaries
@@ -253,10 +255,20 @@ function readModelSortIndex(model: ManagedModelInfo | ModelInfo): number {
   return Number.MAX_SAFE_INTEGER;
 }
 
+export function isCodexTextModel(model: ModelInfo): boolean {
+  return (
+    model.supportedInApi &&
+    !/(?:^|[-_/])(?:images?|embeddings?|tts|whisper|transcribe|audio|realtime)(?:[-_/]|$)/i.test(
+      model.slug
+    )
+  );
+}
+
 export function serializeManagedModelCatalogForCodexCache(
   models: Array<ManagedModelInfo | ModelInfo>
 ): Array<Record<string, unknown>> {
-  return [...models]
+  return models
+    .filter(isCodexTextModel)
     .sort((left, right) => {
       if (left.priority !== right.priority) {
         return left.priority - right.priority;
@@ -312,10 +324,12 @@ export function buildCodexModelsCachePayload(
     throw new Error("无法从 userAgent 解析 Codex CLI 版本");
   }
 
+  const entries = serializeManagedModelCatalogForCodexCache(models);
+  if (!entries.length) throw new Error("没有可供 Codex 使用的 API 文本模型");
   return {
     fetched_at: options?.fetchedAt || new Date().toISOString(),
     etag: options?.etag ?? null,
     client_version: clientVersion,
-    models: serializeManagedModelCatalogForCodexCache(models),
+    models: entries,
   };
 }

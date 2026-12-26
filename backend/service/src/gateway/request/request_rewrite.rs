@@ -844,3 +844,47 @@ fn apply_request_overrides_with_prompt_cache_key_mode(
     );
     filtered_body
 }
+
+#[cfg(test)]
+mod reasoning_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn compatible_upstreams_keep_effort_streaming_and_tool_calls() {
+        for path in ["/v1/responses", "/v1/chat/completions"] {
+            for stream in [false, true] {
+                for effort in ["none", "minimal", "max", "ultra"] {
+                    let mut input = json!({"model":"example", "stream":stream});
+                    if path == "/v1/responses" {
+                        input["input"] = json!([{"type":"function_call", "call_id":"call_1", "name":"lookup", "arguments":"{}"}]);
+                        input["tools"] = json!([{"type":"function", "name":"lookup"}]);
+                        input["reasoning"] = json!({"effort":"low", "summary":"auto"});
+                    } else {
+                        input["messages"] = json!([{"role":"assistant","tool_calls":[{"id":"call_1","type":"function","function":{"name":"lookup","arguments":"{}"}}]}]);
+                        input["tools"] = json!([{"type":"function","function":{"name":"lookup"}}]);
+                        input["reasoning_effort"] = json!("low");
+                    }
+                    let body = apply_request_overrides(
+                        path,
+                        serde_json::to_vec(&input).unwrap(),
+                        None,
+                        Some(effort),
+                        Some("https://example.org/v1"),
+                    );
+                    let output: Value = serde_json::from_slice(&body).unwrap();
+                    assert_eq!(output["stream"], stream);
+                    assert_eq!(output["tools"], input["tools"]);
+                    if path == "/v1/responses" {
+                        assert_eq!(output["reasoning"]["effort"], effort);
+                        assert_eq!(output["reasoning"]["summary"], "auto");
+                        assert_eq!(output["input"], input["input"]);
+                    } else {
+                        assert_eq!(output["reasoning_effort"], effort);
+                        assert_eq!(output["messages"], input["messages"]);
+                    }
+                }
+            }
+        }
+    }
+}
