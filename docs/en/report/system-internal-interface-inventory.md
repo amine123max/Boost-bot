@@ -89,6 +89,7 @@ Requests use JSON-RPC method names. Frontend underscore commands and camelCase/s
 | `dashboard/adminUsageSummary` | Usage and management summaries | [dashboard.rs](../../../backend/service/src/rpc_dispatch/dashboard.rs) |
 | `dashboard/memberSummary` | Usage and management summaries | [dashboard.rs](../../../backend/service/src/rpc_dispatch/dashboard.rs) |
 | `dashboard/usageHistory` | Usage and management summaries | [dashboard.rs](../../../backend/service/src/rpc_dispatch/dashboard.rs) |
+| `dashboard/usageModelHours` | Usage and management summaries | [dashboard.rs](../../../backend/service/src/rpc_dispatch/dashboard.rs) |
 | `gateway/backgroundTasks/get` | Routing, proxies, transport and background workers | [gateway.rs](../../../backend/service/src/rpc_dispatch/gateway.rs) |
 | `gateway/backgroundTasks/set` | Routing, proxies, transport and background workers | [gateway.rs](../../../backend/service/src/rpc_dispatch/gateway.rs) |
 | `gateway/codexLatestVersion/get` | Routing, proxies, transport and background workers | [gateway.rs](../../../backend/service/src/rpc_dispatch/gateway.rs) |

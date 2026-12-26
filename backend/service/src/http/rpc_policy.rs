@@ -36,6 +36,7 @@ pub(super) fn classify(method: &str) -> RpcClass {
         | "aggregateApi/readSecret"
         | "aggregateApi/supplierModels/list"
         | "dashboard/usageHistory"
+        | "dashboard/usageModelHours"
         | "dashboard/adminUsageSummary"
         | "dashboard/memberSummary"
         | "requestlog/list"

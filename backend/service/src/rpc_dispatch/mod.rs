@@ -204,6 +204,7 @@ const MEMBER_METHOD_ALLOWLIST: &[&str] = &[
     "appSettings/get",
     "dashboard/memberSummary",
     "dashboard/usageHistory",
+    "dashboard/usageModelHours",
     "requestlog/list",
     "requestlog/summary",
     "requestlog/today_summary",

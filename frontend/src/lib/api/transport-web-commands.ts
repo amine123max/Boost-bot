@@ -351,6 +351,13 @@ export function createWebCommandMap(
       rpcMethod: "dashboard/usageHistory",
       mapParams: (params) => ({ keysOnly: params?.keysOnly ?? params?.keys_only ?? false }),
     },
+    service_dashboard_usage_model_hours: {
+      rpcMethod: "dashboard/usageModelHours",
+      mapParams: (params) => ({
+        startDay: params?.startDay ?? params?.start_day,
+        endDay: params?.endDay ?? params?.end_day,
+      }),
+    },
     service_dashboard_member_summary: {
       rpcMethod: "dashboard/memberSummary",
       mapParams: (params) => {

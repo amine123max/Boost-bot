@@ -118,10 +118,17 @@ pub(crate) fn ensure_bind_target_available(
 }
 
 fn parse_codex_cli_version(user_agent: &str) -> Option<String> {
-    let marker = "codex_cli_rs/";
-    let start = user_agent.find(marker)? + marker.len();
-    let version = user_agent[start..].split_whitespace().next()?.trim();
-    (!version.is_empty()).then(|| version.to_string())
+    // The gateway formats "<configurable originator>/<version> (<OS>) <terminal>".
+    // A terminal can carry its own version, unrelated to the Codex catalog.
+    let product = user_agent.trim().split(" (").next()?;
+    let (originator, tail) = product.rsplit_once('/')?;
+    let version = tail.split_whitespace().next()?;
+    (!originator.trim().is_empty()
+        && tail.starts_with(version)
+        && version
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_' | '+')))
+    .then(|| version.to_string())
 }
 
 fn normalize_codex_home_hint(codex_home: Option<&str>) -> Option<PathBuf> {
@@ -636,6 +643,27 @@ mod tests {
             Some("0.121.1".to_string())
         );
         assert_eq!(parse_codex_cli_version("codex_cli_rs/"), None);
+    }
+
+    #[test]
+    fn parse_codex_cli_version_accepts_custom_originators_without_using_terminal_version() {
+        assert_eq!(
+            parse_codex_cli_version("boost_desktop/0.177.1 (Windows 11; x86_64) terminal/1.2"),
+            Some("0.177.1".into())
+        );
+        assert_eq!(
+            parse_codex_cli_version("Local Boost/0.178.0-beta.1+build (macOS 15; arm64) terminal"),
+            Some("0.178.0-beta.1+build".into())
+        );
+        for invalid in [
+            "",
+            "/0.177.1",
+            "boost_desktop/ version",
+            "boost_desktop/ (OS) term/1.2",
+            "boost_desktop (OS) term/1.2",
+        ] {
+            assert_eq!(parse_codex_cli_version(invalid), None);
+        }
     }
 
     #[test]

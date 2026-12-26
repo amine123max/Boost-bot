@@ -36,7 +36,9 @@ const CUSTOM_BALANCE_AUTH_NONE: &str = "none";
 const CLAUDE_DEFAULT_PROBE_MODEL: &str = "claude-haiku-4-5-20251001";
 const ALIBABA_CODING_PLAN_PROBE_MODEL: &str = "qwen3.5-plus";
 const DEEPSEEK_DEFAULT_PROBE_MODEL: &str = "deepseek-v4-pro";
-const MAX_DISCOVERED_MODEL_IDS: usize = 512;
+const MAX_DISCOVERED_MODEL_IDS: usize = 4096;
+const MAX_CODEX_CATALOG_BYTES: u64 = 8 * 1024 * 1024;
+const MAX_CLAUDE_PROBE_MODELS: usize = 512;
 const MAX_CODEX_PROBE_MODELS: usize = 8;
 const AGGREGATE_API_MODEL_SOURCE_KIND: &str = "aggregate_api";
 
@@ -762,16 +764,46 @@ mod tests {
 
     #[test]
     fn extract_model_ids_from_models_response_keeps_full_provider_catalog() {
-        let mut data = (0..13)
+        let mut data = (0..512)
             .map(|index| serde_json::json!({ "id": format!("provider-model-{index}") }))
             .collect::<Vec<Value>>();
-        data.push(serde_json::json!({ "id": "gpt-5.5" }));
-        let body = serde_json::json!({ "data": data }).to_string();
+        data.push(serde_json::json!({ "id": "provider-model-0" }));
+        data.push(serde_json::json!({ "id": "gpt-6.3-astra" }));
+        let body = serde_json::json!({
+            "data": data,
+            "models": [{"slug":"gpt-6.3-astra","supported_reasoning_levels":["max","ultra"]}]
+        })
+        .to_string();
 
-        let models = extract_model_ids_from_models_response(body.as_str());
+        let models = super::read_codex_model_catalog(body.as_bytes()).unwrap();
+        assert_eq!(models.ids.len(), 513);
+        assert_eq!(models.ids[512], "gpt-6.3-astra");
+        let mut model = boost_core::rpc::types::ModelInfo {
+            slug: "gpt-6.3-astra".into(),
+            ..Default::default()
+        };
+        assert!(models.apply_efforts(&mut model));
+        assert_eq!(model.supported_reasoning_levels[1].effort, "ultra");
+    }
 
-        assert!(models.contains(&"gpt-5.5".to_string()));
-        assert_eq!(models.len(), 14);
+    #[test]
+    fn oversized_model_discovery_fails_instead_of_replacing_routes_with_a_partial_list() {
+        let mut data = (0..super::MAX_DISCOVERED_MODEL_IDS)
+            .map(|i| format!("model-{i}"))
+            .collect::<Vec<_>>();
+        data.push("model-0".into());
+        let body = serde_json::to_vec(&data).unwrap();
+        let full = super::read_codex_model_catalog(body.as_slice()).unwrap();
+        assert_eq!(full.ids.len(), super::MAX_DISCOVERED_MODEL_IDS);
+        data.push("gpt-6.3-astra".into());
+        let overflow = serde_json::to_vec(&data).unwrap();
+        assert!(super::read_codex_model_catalog(overflow.as_slice()).is_err());
+
+        // A valid JSON prefix followed by whitespace still exceeds the byte budget.
+        let mut too_large = br#"["model-0"]"#.to_vec();
+        too_large.resize(super::MAX_CODEX_CATALOG_BYTES as usize + 1, b' ');
+        assert!(super::read_codex_model_catalog(too_large.as_slice()).is_err());
+        assert!(super::read_codex_model_catalog(&b"[]"[..]).is_err());
     }
 
     #[test]
@@ -2256,16 +2288,15 @@ fn extract_model_ids(value: &serde_json::Value) -> Vec<String> {
     let Some(items) = items else {
         return Vec::new();
     };
-    let mut models = Vec::new();
-    for item in items {
-        if models.len() >= MAX_DISCOVERED_MODEL_IDS {
-            break;
-        }
-        if let Some(model) = model_id_from_value(item) {
-            push_unique_model(&mut models, model.as_str());
-        }
-    }
-    models
+    // Keep one extra unique ID so discovery can reject an oversized snapshot.
+    // Returning a truncated success would delete mappings outside the prefix.
+    let mut seen = std::collections::HashSet::new();
+    items
+        .iter()
+        .filter_map(model_id_from_value)
+        .filter(|id| seen.insert(id.clone()))
+        .take(MAX_DISCOVERED_MODEL_IDS + 1)
+        .collect()
 }
 
 fn add_claude_probe_headers(
@@ -2326,7 +2357,7 @@ fn claude_probe_models_for_api(
     let mut models = Vec::new();
     let discovery_error = match probe_claude_models_endpoint(client, api, secret) {
         Ok(discovered) => {
-            for model in discovered {
+            for model in discovered.into_iter().take(MAX_CLAUDE_PROBE_MODELS) {
                 push_unique_model(&mut models, model.as_str());
             }
             None
@@ -2402,11 +2433,29 @@ fn discover_codex_models_endpoint(
         .send()
         .map_err(|err| err.to_string())?;
     let status_code = response.status().as_u16();
-    if !response.status().is_success() {
+    if !response.status().is_success() || status_code == 206 {
         return Err(format!("codex models discovery http_status={status_code}"));
     }
-    let body = response.text().map_err(|err| err.to_string())?;
-    let models = DiscoveredModels::parse(&body);
+    read_codex_model_catalog(response)
+}
+
+fn read_codex_model_catalog(reader: impl Read) -> Result<DiscoveredModels, String> {
+    // Limit decoded bytes even if Content-Length is missing or compressed.
+    let mut body = Vec::new();
+    reader
+        .take(MAX_CODEX_CATALOG_BYTES + 1)
+        .read_to_end(&mut body)
+        .map_err(|_| "远端模型响应读取失败")?;
+    if body.len() as u64 > MAX_CODEX_CATALOG_BYTES {
+        return Err("远端模型列表超过 8 MiB，已保留原有模型和映射".into());
+    }
+    let text = std::str::from_utf8(&body).map_err(|_| "远端模型列表编码无效")?;
+    let models = DiscoveredModels::parse(text.trim_start_matches('\u{feff}'));
+    if models.ids.len() > MAX_DISCOVERED_MODEL_IDS {
+        return Err(format!(
+            "远端模型超过 {MAX_DISCOVERED_MODEL_IDS} 个，已保留原有模型和映射"
+        ));
+    }
     if models.ids.is_empty() {
         return Err("codex models discovery returned empty model list".to_string());
     }

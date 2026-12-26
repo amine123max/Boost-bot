@@ -166,8 +166,12 @@ function omitNullishEntries(source: Record<string, unknown>): Record<string, unk
 }
 
 function parseCodexCliVersion(userAgent: string): string {
-  const match = String(userAgent || "").match(/codex_cli_rs\/([^\s]+)/);
-  return match?.[1]?.trim() || "";
+  // Match the desktop parser. The gateway originator can be customized, and
+  // the terminal token after the OS information can have its own version.
+  const product = String(userAgent || "").trim().split(" (", 1)[0];
+  const slash = product.lastIndexOf("/");
+  if (slash <= 0) return "";
+  return product.slice(slash + 1).match(/^([A-Za-z0-9._+-]+)(?:\s|$)/)?.[1] || "";
 }
 
 function serializeModelForCodexCache(

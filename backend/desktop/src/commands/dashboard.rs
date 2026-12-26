@@ -14,6 +14,20 @@ pub async fn service_dashboard_usage_history(
 }
 
 #[tauri::command]
+pub async fn service_dashboard_usage_model_hours(
+    addr: Option<String>,
+    start_day: String,
+    end_day: String,
+) -> Result<serde_json::Value, String> {
+    rpc_call_in_background(
+        "dashboard/usageModelHours",
+        addr,
+        Some(serde_json::json!({"startDay":start_day, "endDay":end_day})),
+    )
+    .await
+}
+
+#[tauri::command]
 pub async fn service_dashboard_admin_usage_summary(
     addr: Option<String>,
     start_ts: Option<i64>,

@@ -1539,6 +1539,36 @@ pub struct DashboardDailyUsagePoint {
 pub struct UsageHistoryDay {
     pub day: String,
     pub usage: DashboardTokenUsageResult,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub models: Vec<UsageHistoryModel>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageHistoryModel {
+    pub model: String,
+    pub request_count: i64,
+    pub input_tokens: i64,
+    pub cached_input_tokens: i64,
+    pub total_tokens: i64,
+    pub estimated_cost_usd: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageModelHour {
+    pub day: String,
+    pub hour: u8,
+    #[serde(flatten)]
+    pub usage: UsageHistoryModel,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageModelHoursResult {
+    pub today: String,
+    pub current_hour: u32,
+    pub hours: Vec<UsageModelHour>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

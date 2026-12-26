@@ -16,6 +16,7 @@ macro_rules! invoke_handler {
             crate::commands::startup::service_startup_snapshot,
             crate::commands::dashboard::service_dashboard_admin_usage_summary,
             crate::commands::dashboard::service_dashboard_usage_history,
+            crate::commands::dashboard::service_dashboard_usage_model_hours,
             crate::commands::dashboard::service_dashboard_member_summary,
             // account
             crate::commands::account::remote::service_account_list,

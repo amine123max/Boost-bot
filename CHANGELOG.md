@@ -4,9 +4,9 @@
 
 Published versions and downloadable assets are maintained in [GitHub Releases](https://github.com/amine123max/Boost-bot/releases). The README Release badge reads that published source automatically.
 
-## 0.5.3 Codex model selection
+## 0.5.3 Codex model selection and usage trends
 
-Boost Desktop updates Codex's `models_cache.json` after remote imports. The key editor follows the selected model's reasoning options, including `max` and `ultra`. [Release notes](docs/releases/v0.5.3.md)
+Boost Desktop updates Codex's `models_cache.json` after remote imports. The key editor follows the selected model's reasoning options, including `max` and `ultra`. On the Keys page, select a date range on the heatmap and compare model trends in the date card. [Release notes](docs/releases/v0.5.3.md)
 
 ## 0.5.2 conversation and refresh reliability
 

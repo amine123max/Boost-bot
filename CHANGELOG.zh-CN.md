@@ -2,9 +2,9 @@
 
 [English](CHANGELOG.md)
 
-## 0.5.3 Codex 模型选择
+## 0.5.3 Codex 模型选择与用量趋势
 
-Boost 桌面版并入远端模型后会同步 Codex 的 `models_cache.json`。密钥编辑器按模型显示推理等级，支持 `max` 和 `ultra`。[发行说明](docs/releases/v0.5.3.zh-CN.md)
+Boost 桌面版并入远端模型后会同步 Codex 的 `models_cache.json`。密钥编辑器按模型显示推理等级，支持 `max` 和 `ultra`。在「密钥」页的热力图中点选日期区间，即可在日期浮卡内对比多个模型的用量趋势。[发行说明](docs/releases/v0.5.3.zh-CN.md)
 
 ## 0.5.2 对话与刷新可靠性
 

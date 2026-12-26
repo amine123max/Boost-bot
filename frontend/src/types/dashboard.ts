@@ -13,9 +13,21 @@ export interface DashboardTokenUsage {
   errorCount: number;
 }
 
+export interface UsageHistoryModel {
+  model: string;
+  usage: DashboardTokenUsage;
+}
+
+export interface UsageModelHours {
+  today: string;
+  currentHour: number;
+  hours: (UsageHistoryModel & { day: string; hour: number })[];
+}
+
 export interface UsageHistoryDay {
   day: string;
   usage: DashboardTokenUsage;
+  models: UsageHistoryModel[];
 }
 
 export interface UsageHistory {

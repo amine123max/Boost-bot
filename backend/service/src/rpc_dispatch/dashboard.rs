@@ -8,6 +8,11 @@ pub(super) fn try_handle(req: &JsonRpcRequest, actor: &RpcActor) -> Option<JsonR
             actor,
             req.params.as_ref().and_then(|params|params.get("keysOnly")).and_then(|value|value.as_bool()).unwrap_or(false),
         )),
+        "dashboard/usageModelHours" => {
+            let start = super::string_param(req, "startDay").unwrap_or_default();
+            let end = super::string_param(req, "endDay").unwrap_or_default();
+            super::value_or_error(crate::usage_history::model_hours(actor, &start, &end))
+        }
         "dashboard/adminUsageSummary" => {
             let start_ts = super::i64_param(req, "startTs");
             let end_ts = super::i64_param(req, "endTs");

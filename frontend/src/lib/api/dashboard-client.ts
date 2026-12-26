@@ -15,6 +15,7 @@ import type {
   MemberDashboardUsageToday,
   MemberDashboardWallet,
   UsageHistory,
+  UsageModelHours,
 } from "@/types";
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -278,6 +279,42 @@ function readMemberDashboardSummary(value: unknown): MemberDashboardSummary {
 }
 
 export const dashboardClient = {
+  async getUsageModelHours(
+    startDay: string,
+    endDay: string,
+  ): Promise<UsageModelHours> {
+    const result = asRecord(
+      await invoke<unknown>(
+        "service_dashboard_usage_model_hours",
+        withAddr({ startDay, endDay }),
+      ),
+    );
+    if (!Array.isArray(result.hours) || typeof result.today !== "string") {
+      throw new Error("服务未返回分时用量");
+    }
+    return {
+      today: result.today,
+      currentHour: asNumber(result.currentHour),
+      hours: result.hours
+        .map((item) => {
+          const row = asRecord(item);
+          return {
+            day: asString(row.day),
+            hour: asNumber(row.hour, -1),
+            model: asString(row.model).trim(),
+            usage: readTokenUsage(row),
+          };
+        })
+        .filter(
+          (row) =>
+            row.day >= startDay &&
+            row.day <= endDay &&
+            Number.isInteger(row.hour) &&
+            row.hour >= 0 &&
+            row.hour < 24,
+        ),
+    };
+  },
   async getUsageHistory(keysOnly = false): Promise<UsageHistory> {
     const result = asRecord(
       await invoke<unknown>(
@@ -301,6 +338,15 @@ export const dashboardClient = {
           return {
             day: asString(source.day),
             usage: readTokenUsage(source.usage),
+            models: asArray(source.models)
+              .map((item) => {
+                const entry = asRecord(item);
+                return {
+                  model: asString(entry.model).trim(),
+                  usage: readTokenUsage(entry),
+                };
+              })
+              .filter((item) => item.model),
           };
         })
         .filter((item) => /^\d{4}-\d{2}-\d{2}$/.test(item.day)),

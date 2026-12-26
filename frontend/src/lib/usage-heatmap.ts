@@ -13,17 +13,16 @@ export const emptyUsage = (): DashboardTokenUsage => ({
 });
 const valid = (value: number) =>
   Number.isFinite(value) ? Math.max(0, value) : 0;
-export const usd = (value: number) =>
-  new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(valid(value));
-export const fullNumber = (value: number) =>
-  new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(
-    valid(value),
-  );
+const currency = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+const integer = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+const compact = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
+export const usd = (value: number) => currency.format(valid(value));
+export const fullNumber = (value: number) => integer.format(valid(value));
 export function compactTokens(value: number) {
   const n = valid(value);
   for (const [limit, suffix] of [
@@ -32,15 +31,20 @@ export function compactTokens(value: number) {
     [1e6, "M"],
     [1e3, "K"],
   ] as const) {
-    if (n >= limit)
-      return `${new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(n / limit)}${suffix}`;
+    if (n >= limit) return `${compact.format(n / limit)}${suffix}`;
   }
   return fullNumber(n);
 }
-export function cacheHitRate(usage: DashboardTokenUsage): string {
+export function cachePercent(usage: DashboardTokenUsage): number | null {
   return usage.inputTokens > 0
-    ? `${((Math.min(valid(usage.cachedInputTokens), usage.inputTokens) / usage.inputTokens) * 100).toFixed(1)}%`
-    : "—";
+    ? (Math.min(valid(usage.cachedInputTokens), usage.inputTokens) /
+        usage.inputTokens) *
+        100
+    : null;
+}
+export function cacheHitRate(usage: DashboardTokenUsage): string {
+  const rate = cachePercent(usage);
+  return rate == null ? "—" : `${rate.toFixed(1)}%`;
 }
 export function shiftDay(day: string, offset: number): string {
   const at = new Date(`${day}T00:00:00Z`);
@@ -57,7 +61,7 @@ export function metricValue(
       : metric === "requests"
         ? usage.requestCount
         : metric === "cache"
-          ? usage.cachedInputTokens
+          ? (cachePercent(usage) ?? 0)
           : usage.totalTokens,
   );
 }
@@ -71,7 +75,9 @@ export function intensity(value: number, maximum: number): number {
     return 0;
   return Math.min(4, Math.max(1, Math.ceil((value / maximum) * 4)));
 }
-export function sumUsage(days: UsageHistoryDay[]): DashboardTokenUsage {
+export function sumUsage(
+  days: { usage: DashboardTokenUsage }[],
+): DashboardTokenUsage {
   const total = emptyUsage();
   for (const { usage } of days)
     for (const key of Object.keys(total) as Array<keyof DashboardTokenUsage>)
@@ -85,7 +91,7 @@ export function calendarTimeline(
 ) {
   const weekday = (new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7;
   const lastMonday = shiftDay(today, -weekday);
-  const byDay = new Map(days.map((day) => [day.day, day.usage]));
+  const byDay = new Map(days.map((day) => [day.day, day]));
   const recentStart = shiftDay(lastMonday, -52 * 7);
   const oldestDay = days.reduce(
     (oldest, point) => (point.day < oldest ? point.day : oldest),
@@ -110,10 +116,12 @@ export function calendarTimeline(
   const cells = Array.from({ length: weeks * 7 }, (_, index) => {
     const day = shiftDay(start, index),
       future = day > today,
-      usage = byDay.get(day) || emptyUsage();
+      entry = byDay.get(day),
+      usage = entry?.usage ?? emptyUsage();
     return {
       day,
       usage,
+      models: entry?.models ?? [],
       future,
       level: future ? 0 : intensity(metricValue(usage, metric), maximum),
     };
@@ -137,29 +145,5 @@ export function calendarTimeline(
     weeks,
     cells,
     months,
-  };
-}
-
-export function visibleUsageWindow(
-  timeline: ReturnType<typeof calendarTimeline>,
-  days: UsageHistoryDay[],
-  scrollLeft: number,
-  width: number,
-  step: number,
-) {
-  const first = Math.max(
-    0,
-    Math.min(timeline.weeks - 1, Math.floor(Math.max(0, scrollLeft) / step)),
-  );
-  const last = Math.min(
-    timeline.weeks - 1,
-    Math.max(first, Math.ceil((Math.max(0, scrollLeft) + width) / step) - 1),
-  );
-  const start = shiftDay(timeline.start, first * 7),
-    end = [timeline.end, shiftDay(timeline.start, last * 7 + 6)].sort()[0];
-  return {
-    start,
-    end,
-    usage: sumUsage(days.filter((day) => day.day >= start && day.day <= end)),
   };
 }
